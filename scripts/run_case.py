@@ -191,14 +191,42 @@ def run(indir: Path, outdir: Path) -> dict:
     return res
 
 
+def _mirror(outdir: Path, names: tuple[str, ...], roots: tuple[str, ...] | None = None) -> list[str]:
+    """把交付物镜像到其余候选输出根。
+
+    平台验收侧实际扫的根是 /app/outputs 与 /workspace/outputs，不是 /app/output。
+    只在父目录已存在时启用，避免 Windows 把 /app 解析成 C:/app 到处乱建目录。
+    """
+    done: list[str] = []
+    for cand in (roots if roots is not None else OUTPUT_ROOTS):
+        d = Path(cand)
+        if d == outdir or not d.parent.exists():
+            continue
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+            for n in names:
+                src = outdir / n
+                if src.is_file():
+                    (d / n).write_bytes(src.read_bytes())
+            done.append(str(d))
+        except OSError:
+            continue
+    return done
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="平台评测入口：/input → /app/output/result.json")
     ap.add_argument("--input", default=None)
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
     indir = Path(a.input) if a.input else _pick_input(Path("/input"))
-    outdir = Path(a.out) if a.out else _pick_output(Path("/app/output"))
+    explicit_out = bool(a.out)
+    outdir = Path(a.out) if explicit_out else _pick_output(Path("/app/output"))
     res = run(indir, outdir)
+    if not explicit_out:
+        mirrored = _mirror(outdir, ("result.json", "fixes.md"))
+        if mirrored:
+            print(f"[镜像] 另存一份到 {', '.join(mirrored)}")
     s = res.get("summary") or {}
     print(f"  输入 {indir}  →  输出 {outdir}")
     print(f"✓ status={res.get('status')}  错误 {s.get('errors')}  警告 {s.get('warnings')}  "
