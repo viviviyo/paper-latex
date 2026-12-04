@@ -79,6 +79,52 @@ python scripts/run_case.py            # 默认 /input → /app/output
 - 静态检查通过 ≠ 编译通过：版式溢出、字体缺失、宏包冲突只有真编译能暴露，已在 `uncertainty` 写明。
 - 复杂宏包（`tikz`、`algorithm2e`）内部语法不做语义检查。
 
+## 最小调用示例（示意输出，非正式案例结果）
+
+输入：一个 10 行的 `paper.tex`，**故意埋了四处典型问题**（表格少一列、标签定义未引用、
+数字后 `%` 未转义、有 `\cite` 但没有 `.bib`）。
+
+```bash
+python scripts/run_case.py --input <案例目录> --out out/
+```
+
+示意输出（真实跑出来的，这是示例，不是平台正式案例的评分结果）：
+
+```text
+✓ status=ok  错误 0  警告 4  编译 False
+```
+
+`out/fixes.md` 全文：
+
+```markdown
+# LaTeX 检查清单
+
+- **[warning] table_col_mismatch** paper.tex:7 — 该行 2 列，但与 tabular 声明的 3 列不符
+  - 修法：补/删 & 或调整列声明；列数不符会溢出到页边或错位
+- **[warning] unused_label** paper.tex:3 — 标签 sec:intro 定义了但没有被引用
+  - 修法：确认是否需要在正文引用，或删掉冗余标签
+- **[warning] unescaped_percent** paper.tex:4 — 数字后面的 % 没有转义，会把这行后半部分变成注释
+  - 修法：改成 \%（百分号）；若本意是注释，说明文字不该跟 % 连写
+- **[warning] no_bib** -:0 — 没有 .bib 文件，引用键无法核对
+  - 修法：提供 .bib 或改用 \thebibliography 环境
+```
+
+注意 `编译 False`：这台机器上没有 TeX，所以没有假装编译过。`result.json` 里对应字段是
+`"compile": {"attempted": false, "reason": "compiler_unavailable"}`——**没跑就是没跑**，
+换成有 TeX 的镜像会自动补上这一轮。
+
+## 异常处理
+
+| 情况 | 行为 |
+| --- | --- |
+| 目录里没有 `.tex` | `status: failed`，说明缺什么，不猜内容 |
+| `.tex` 里 `\input` 指向不存在的文件 | 报 `missing_input`，不代它补文件 |
+| 没有 TeX 发行版 | 跳过编译，`compile.attempted=false` + 原因，静态结论照出 |
+| 有 TeX 但编译报错 | 把日志里的首条错误行摘出来，与静态结论并列，不合并成一句"有错" |
+| 没有 `.bib` 却用了 `\cite` | 报 `no_bib`，明说"引用键未核对" |
+| 输出目录不可写 | 主产物落可写目录并镜像到 `/app/outputs`、`/workspace/outputs` |
+
+
 ## 依赖
 
 只用标准库。有 TeX 发行版时会自动调用，没有则跳过编译步骤。
